@@ -25,10 +25,8 @@ app.use(cors({
   maxAge: 600
 }));
 
-// La petición de IA admite JSON grande porque puede incluir imágenes o PDF en base64.
 app.use('/ia-spray', express.json({ limit: '20mb' }));
 
-// Límites sencillos por IP para reducir abuso accidental de los servicios con cuota.
 const requestsByIp = new Map();
 const aiRequestsByIp = new Map();
 const RATE_WINDOW_MS = 60 * 60 * 1000;
@@ -62,7 +60,7 @@ app.get('/', (_req, res) => {
   res.type('text/plain').send('Servidor de video e IA Spray activo.');
 });
 
-// TENDENCIAS DE YOUTUBE - YA CONECTADO
+// TENDENCIAS DE YOUTUBE - YA CONECTADO Y COMPLETO
 app.get('/youtube-trends', async (req, res) => {
   if (!YOUTUBE_API_KEY) {
     return res.status(500).json({ error: 'Falta configurar YOUTUBE_API_KEY en Render.' });
@@ -85,15 +83,37 @@ app.get('/youtube-trends', async (req, res) => {
     if (!upstream.ok) {
       return res.status(upstream.status).json({ error: data?.error?.message || `YouTube respondió ${upstream.status}.` });
     }
-    return res.json(data);
+    if (!Array.isArray(data.items) || data.items.length === 0) {
+      return res.status(502).json({ error: 'YouTube no devolvió tendencias para esta región.' });
+    }
+
+    const trends = data.items.map((item) => ({
+      id: item.id,
+      videoId: item.id,
+      title: item.snippet?.title || '',
+      channel: item.snippet?.channelTitle || '',
+      channelTitle: item.snippet?.channelTitle || '',
+      description: item.snippet?.description || '',
+      thumbnail: item.snippet?.thumbnails?.high?.url || item.snippet?.thumbnails?.medium?.url || '',
+      thumbnails: item.snippet?.thumbnails || {},
+      publishedAt: item.snippet?.publishedAt || '',
+      views: Number(item.statistics?.viewCount || 0),
+      viewCount: Number(item.statistics?.viewCount || 0),
+      likes: Number(item.statistics?.likeCount || 0),
+      comments: Number(item.statistics?.commentCount || 0),
+      url: `https://www.youtube.com/watch?v=${item.id}`,
+      snippet: item.snippet,
+      statistics: item.statistics
+    }));
+
+    return res.json({ ok: true, regionCode, count: trends.length, trends, items: data.items, data });
   } catch (e) {
     console.error('Error youtube-trends:', e.message || e);
     return res.status(502).json({ error: 'No se pudo conectar con YouTube.' });
   }
 });
 
-// IA Spray: recibe la consulta de YouPray y la reenvía a Gemini.
-// La clave de Google solo se lee desde GEMINI_API_KEY en las variables privadas de Render.
+// IA Spray
 app.post('/ia-spray', async (req, res) => {
   if (!GEMINI_API_KEY) {
     return res.status(500).json({ error: 'Falta configurar GEMINI_API_KEY en las variables de entorno de Render.' });
