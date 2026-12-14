@@ -8,6 +8,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const POLLINATIONS_KEY = process.env.POLLINATIONS_KEY;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
 const GEMINI_MODEL = 'gemini-4-hydrogen';
 const MODEL = 'alibaba/wan-2.2-fast';
 const ALLOWED_DURATIONS = new Set([5]);
@@ -59,6 +60,36 @@ app.use('/ia-spray', (req, res, next) => {
 
 app.get('/', (_req, res) => {
   res.type('text/plain').send('Servidor de video e IA Spray activo.');
+});
+
+// TENDENCIAS DE YOUTUBE - YA CONECTADO
+app.get('/youtube-trends', async (req, res) => {
+  if (!YOUTUBE_API_KEY) {
+    return res.status(500).json({ error: 'Falta configurar YOUTUBE_API_KEY en Render.' });
+  }
+  const regionCode = typeof req.query.regionCode === 'string' && req.query.regionCode ? req.query.regionCode : 'BO';
+  const maxResults = Math.min(50, Math.max(1, Number(req.query.maxResults) || 10));
+  const categoryId = typeof req.query.categoryId === 'string' ? req.query.categoryId : '';
+
+  try {
+    const url = new URL('https://www.googleapis.com/youtube/v3/videos');
+    url.searchParams.set('part', 'snippet,statistics');
+    url.searchParams.set('chart', 'mostPopular');
+    url.searchParams.set('regionCode', regionCode);
+    url.searchParams.set('maxResults', String(maxResults));
+    if (categoryId) url.searchParams.set('videoCategoryId', categoryId);
+    url.searchParams.set('key', YOUTUBE_API_KEY);
+
+    const upstream = await fetch(url);
+    const data = await upstream.json();
+    if (!upstream.ok) {
+      return res.status(upstream.status).json({ error: data?.error?.message || `YouTube respondió ${upstream.status}.` });
+    }
+    return res.json(data);
+  } catch (e) {
+    console.error('Error youtube-trends:', e.message || e);
+    return res.status(502).json({ error: 'No se pudo conectar con YouTube.' });
+  }
 });
 
 // IA Spray: recibe la consulta de YouPray y la reenvía a Gemini.
